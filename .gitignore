@@ -1,0 +1,10 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Poetry / Virtual Environment
+.venv/
+
+# Environment Variables (IMPORTANT: keep secret)
+.env
