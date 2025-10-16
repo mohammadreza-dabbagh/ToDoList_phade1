@@ -1,7 +1,7 @@
 [project]
-name = "todolist"
+name = "todo-list-app"
 version = "0.1.0"
-description = ""
+description = "A simple ToDo List application using Python OOP (In-Memory)."
 authors = [
     {name = "MohammadReza",email = "mohammadrezadabbagh1998@gmail.com"}
 ]
@@ -12,10 +12,8 @@ dependencies = [
 ]
 
 [tool.poetry]
-packages = [{include = "todo_list_app", from = "src"}]
+packages = [{include = "todolist"}]
 
 [build-system]
-requires = ["poetry-core>=2.0.0,<3.0.0"]
+requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"
-[[tool.poetry.packages]]
-include = "todolist"
