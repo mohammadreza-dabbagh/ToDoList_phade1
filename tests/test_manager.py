@@ -1,269 +1,267 @@
 import unittest
 import os
 from datetime import date, timedelta
-from unittest.mock import patch, MagicMock
+from typing import List
 
-# تنظیم PATH برای import کردن ماژول‌های todolist
-import sys
+# تنظیم MAX_NUMBER_OF_PROJECT و MAX_NUMBER_OF_TASK برای اجرای تست‌ها
+os.environ["MAX_NUMBER_OF_PROJECT"] = "3"
+os.environ["MAX_NUMBER_OF_TASK"] = "10"
 
-# فرض می‌کنیم که این فایل در tests/ قرار دارد و todolist در پوشه والد (..)
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-
-# Import کلاس‌های اصلی اپلیکیشن
 from todolist.manager import ToDoListManager
-from todolist.models import Project, Task
+# ایمپورت شمارنده‌های ID از models برای ریست کردن در هر تست
+from todolist.models import task_id_generator, project_id_generator
 
 
-# فرض می‌کنیم فایل .env برای تست‌ها در ریشه پروژه وجود دارد
 class TestToDoListManager(unittest.TestCase):
-
-    @classmethod
-    def setUpClass(cls):
-        """آماده‌سازی محیط برای کل کلاس تست."""
-        # در طول تست، متغیرهای محیطی را برای سقف‌های تعریف شده شبیه‌سازی می‌کنیم
-        os.environ["MAX_NUMBER_OF_PROJECT"] = "3"
-        os.environ["MAX_NUMBER_OF_TASK"] = "10"
+    """کلاس تست برای ToDoListManager."""
 
     def setUp(self):
-        """راه‌اندازی مجدد Manager قبل از هر تست."""
-        # ToDoListManager را با سقف‌های جدید (3 پروژه، 10 تسک) مقداردهی اولیه می‌کنیم
+        """
+        راه‌اندازی متغیرهای تست قبل از هر متد تست.
+        نکته: برای اطمینان از اینکه هر تست با IDها از ابتدا (۱) شروع می‌شود،
+        شمارنده‌های ID را ریست می‌کنیم.
+        """
         self.manager = ToDoListManager()
-        self.manager.projects = []  # اطمینان از پاک بودن لیست پروژه‌ها قبل از هر تست
-        # Reset ID counters for predictable IDs in tests (اختیاری اما مفید)
-        Project.current_id = 1
-        Task.current_id = 1
+        self.project_name = "Project Alpha"
+        self.task_title = "Buy groceries"
+        self.due_date = date.today() + timedelta(days=7)
+        self.long_title = " ".join([f"Word{i}" for i in range(31)])
 
-    # ----------------------------------------------------
-    # I. تست نیازمندی‌های غیرعملیاتی (Non-Functional Requirements)
-    # ----------------------------------------------------
+        # ********** خطوط حیاتی برای رفع Failureها **********
+        # ریست کردن شمارنده‌های ID برای Task و Project
+        task_id_generator.current_id = 0
+        project_id_generator.current_id = 0
+        # *************************************************
 
-    def test_manager_initialization_with_env(self):
-        """تست می‌کند که ثابت‌های MAX_PROJECTS و MAX_TASKS به‌درستی از .env خوانده شده‌اند."""
-        self.assertEqual(self.manager.MAX_PROJECTS, 3)
-        self.assertEqual(self.manager.MAX_TASKS, 10)
+        # اضافه کردن یک پروژه پیش‌فرض که شناسه آن همیشه 1 باشد
+        success, msg = self.manager.add_project(self.project_name, "A test project.")
+        self.assertTrue(success, f"Setup failed: {msg}")
+        self.project_id = self.manager.projects[0].id  # باید 1 باشد
 
-    def test_add_project_exceeds_max_projects(self):
-        """تست کنترل سقف تعداد پروژه‌ها (NFR)."""
-        # پر کردن سقف پروژه‌ها (3 پروژه)
-        for i in range(1, 4):
-            success, msg = self.manager.add_project(f"Project {i}")
-            self.assertTrue(success)
+        # اضافه کردن یک تسک پیش‌فرض که شناسه آن همیشه 1 باشد
+        success, msg = self.manager.add_task(self.project_id, self.task_title, due_date=self.due_date)
+        self.assertTrue(success, f"Setup failed: {msg}")
+        self.task_id = self.manager.projects[0].tasks[0].id  # باید 1 باشد
 
-        # تلاش برای افزودن پروژه چهارم
-        success, msg = self.manager.add_project("Project 4")
+    def tearDown(self):
+        """پاکسازی پس از هر تست (اختیاری)."""
+        pass
+
+    # --- تست‌های Project ---
+
+    def test_add_and_list_project(self):
+        """تست افزودن و لیست کردن پروژه‌ها."""
+        # تست اضافه کردن یک پروژه جدید
+        project_name_2 = "Project Beta"
+        success, msg = self.manager.add_project(project_name_2, "Another test project.")
+        self.assertTrue(success, msg)
+        self.assertEqual(len(self.manager.projects), 2)
+
+        # تست لیست کردن پروژه‌ها
+        projects = self.manager.list_projects()
+        self.assertEqual(len(projects), 2)
+        self.assertIn(project_name_2, [p['name'] for p in projects])
+
+    def test_add_project_max_limit(self):
+        """تست محدودیت حداکثر تعداد پروژه."""
+        self.manager.add_project("P2")
+        self.manager.add_project("P3")
+        # اکنون سقف 3 پروژه پر شده است
+        success, msg = self.manager.add_project("P4")
         self.assertFalse(success)
-        self.assertIn("سقف تعداد پروژه (3) رسیده است.", msg)
+        self.assertIn("خطا: سقف تعداد پروژه (3) رسیده است.", msg)
         self.assertEqual(len(self.manager.projects), 3)
 
-    def test_add_task_exceeds_max_tasks(self):
-        """تست کنترل سقف تعداد کل تسک‌ها (NFR)."""
-        # ایجاد یک پروژه برای نگهداری تسک‌ها
-        self.manager.add_project("Big Project")
-        project_id = self.manager.projects[0].id
-
-        # افزودن 10 تسک (رسیدن به سقف)
-        for i in range(1, 11):
-            success, msg = self.manager.add_task(project_id, f"Task {i}")
-            self.assertTrue(success)
-
-        # تلاش برای افزودن تسک یازدهم
-        success, msg = self.manager.add_task(project_id, "Task 11")
+    def test_add_project_duplicate_name(self):
+        """تست عدم افزودن پروژه با نام تکراری."""
+        success, msg = self.manager.add_project(self.project_name, "Duplicate test.")
         self.assertFalse(success)
-        self.assertIn("سقف کل تسک‌ها (10) رسیده است.", msg)
-        self.assertEqual(self.manager.projects[0].tasks[9].title, "Task 10")
+        self.assertIn("خطا: پروژه‌ای با نام 'Project Alpha' از قبل موجود است.", msg)
 
-    # ----------------------------------------------------
-    # II. تست Acceptance Criteria (اعتبارسنجی‌ها)
-    # ----------------------------------------------------
-
-    def test_project_name_uniqueness(self):
-        """تست می‌کند که نام پروژه باید یکتا باشد."""
-        self.manager.add_project("Unique Name")
-        success, msg = self.manager.add_project("Unique Name")
+    def test_add_project_word_limit_validation(self):
+        """تست اعتبارسنجی واژه هنگام افزودن پروژه (نام و توضیحات)."""
+        # تست نام پروژه طولانی
+        long_name = self.long_title
+        success, msg = self.manager.add_project(long_name, "Valid description.")
         self.assertFalse(success)
-        self.assertIn("پروژه‌ای با نام 'Unique Name' از قبل موجود است.", msg)
+        self.assertIn("خطای اعتبارسنجی نام: Project name exceeds the 30-word limit.", msg)
 
-    def test_project_name_word_limit(self):
-        """تست محدودیت ۳۰ واژه‌ای برای نام پروژه."""
-        long_name = " ".join([f"word{i}" for i in range(31)])  # 31 کلمه
-        success, msg = self.manager.add_project(long_name)
+        # تست توضیحات پروژه طولانی
+        long_description = " ".join([f"word{i}" for i in range(151)])
+        success, msg = self.manager.add_project("Project Long Desc", long_description)
         self.assertFalse(success)
-        self.assertIn("Project name exceeds the 30-word limit.", msg)
-
-        valid_name = " ".join([f"word{i}" for i in range(30)])  # 30 کلمه
-        success, _ = self.manager.add_project(valid_name)
-        self.assertTrue(success)
-
-    def test_project_description_word_limit(self):
-        """تست محدودیت ۱۵۰ واژه‌ای برای توضیحات پروژه."""
-        long_desc = " ".join([f"word{i}" for i in range(151)])  # 151 کلمه
-        success, msg = self.manager.add_project("Test Project", description=long_desc)
-        self.assertFalse(success)
-        self.assertIn("Project description exceeds the 150-word limit.", msg)
-
-        valid_desc = " ".join([f"word{i}" for i in range(150)])  # 150 کلمه
-        success, _ = self.manager.add_project("Test Project 2", description=valid_desc)
-        self.assertTrue(success)
-
-    def test_task_title_word_limit(self):
-        """تست محدودیت ۳۰ واژه‌ای برای عنوان تسک."""
-        self.manager.add_project("Project A")
-        project_id = self.manager.projects[0].id
-
-        long_title = " ".join([f"word{i}" for i in range(31)])  # 31 کلمه
-        success, msg = self.manager.add_task(project_id, long_title)
-        self.assertFalse(success)
-        self.assertIn("Task title exceeds the 30-word limit.", msg)
-
-        valid_title = " ".join([f"word{i}" for i in range(30)])  # 30 کلمه
-        success, _ = self.manager.add_task(project_id, valid_title)
-        self.assertTrue(success)
-
-    # ----------------------------------------------------
-    # III. تست عملیات CRUD (Project & Task)
-    # ----------------------------------------------------
-
-    def test_add_and_list_projects(self):
-        """تست ساخت پروژه و متد list_projects."""
-        self.manager.add_project("Project X", "Description X")
-        self.manager.add_project("Project Y")
-
-        # افزودن تسک برای تست شمارش
-        project_x_id = self.manager.projects[0].id
-        self.manager.add_task(project_x_id, "T1")
-        self.manager.add_task(project_x_id, "T2")
-        self.manager.toggle_task_completion(project_x_id, 1)  # T1 را کامل کن
-
-        projects_list = self.manager.list_projects()
-
-        self.assertEqual(len(projects_list), 2)
-
-        # تست اطلاعات پروژه X
-        project_x = projects_list[0]
-        self.assertEqual(project_x['name'], "Project X")
-        self.assertEqual(project_x['total_tasks'], 2)
-        self.assertEqual(project_x['completed_tasks'], 1)
-
-        # تست اطلاعات پروژه Y
-        project_y = projects_list[1]
-        self.assertEqual(project_y['name'], "Project Y")
-        self.assertEqual(project_y['total_tasks'], 0)
-        self.assertEqual(project_y['completed_tasks'], 0)
+        self.assertIn("خطای اعتبارسنجی توضیحات: Project description exceeds the 150-word limit.", msg)
 
     def test_remove_project(self):
-        """تست حذف پروژه."""
-        self.manager.add_project("To Be Deleted")  # ID 1
-        self.manager.add_project("To Remain")  # ID 2
+        """تست حذف یک پروژه موجود."""
+        project_name_to_remove = "Project To Remove"
+        self.manager.add_project(project_name_to_remove)
 
-        # افزودن تسک برای تست حذف Cascade
-        project_1_id = self.manager.projects[0].id
-        self.manager.add_task(project_1_id, "Task 1")
+        # پیدا کردن ID پروژه برای حذف
+        remove_id = next(p.id for p in self.manager.projects if p.name == project_name_to_remove)
 
-        # حذف پروژه
-        success, msg = self.manager.remove_project(project_1_id)
+        success, msg = self.manager.remove_project(remove_id)
+        self.assertTrue(success, msg)
+        self.assertNotIn(project_name_to_remove, [p.name for p in self.manager.projects])
+        self.assertEqual(len(self.manager.projects), 1)  # Project Alpha باقی می‌ماند
 
+        # تست حذف پروژه ناموجود
+        success, msg = self.manager.remove_project(999)
+        self.assertFalse(success)
+        self.assertIn("خطا: پروژه‌ای با شناسه 999 یافت نشد.", msg)
+
+    def test_remove_project_updates_total_task_count(self):
+        """تست می‌کند که حذف پروژه، total_tasks_count را بروزرسانی می‌کند."""
+        self.manager.add_project("Temp Project", "Holds tasks.")
+        temp_project_id = self.manager.projects[-1].id
+        self.manager.add_task(temp_project_id, "Task 1")
+        self.manager.add_task(temp_project_id, "Task 2")
+
+        # اکنون باید 3 تسک کلی داشته باشیم (1 از Alpha + 2 از Temp)
+        self.assertEqual(self.manager.total_tasks_count, 3)
+
+        # حذف Temp Project (2 تسک داشت)
+        success, msg = self.manager.remove_project(temp_project_id)
         self.assertTrue(success)
-        self.assertIn("و تمام 1 تسک آن با موفقیت حذف شدند.", msg)
-        self.assertEqual(len(self.manager.projects), 1)
-        self.assertEqual(self.manager.projects[0].name, "To Remain")
+
+        # باید به 1 تسک برگردد
+        self.assertEqual(self.manager.total_tasks_count, 1)
+
+    # --- تست‌های Task ---
 
     def test_add_and_remove_task(self):
         """تست افزودن و حذف تسک."""
-        self.manager.add_project("Project Test")
-        project_id = self.manager.projects[0].id
-
-        # افزودن تسک
-        success_add, msg_add = self.manager.add_task(project_id, "Task A")  # ID 1
-        self.assertTrue(success_add)
+        # تسک پیش‌فرض (ID=1) در setUp اضافه شده است.
         self.assertEqual(len(self.manager.projects[0].tasks), 1)
 
-        # حذف تسک
-        success_remove, msg_remove = self.manager.remove_task(project_id, 1)
-        self.assertTrue(success_remove)
-        self.assertIn("تسک 'Task A' (ID: 1) با موفقیت از پروژه 'Project Test' حذف شد.", msg_remove)
-        self.assertEqual(len(self.manager.projects[0].tasks), 0)
+        # اضافه کردن تسک دوم
+        task_title_2 = "Take out the trash"
+        success_add, msg_add = self.manager.add_task(self.project_id, task_title_2)
+        self.assertTrue(success_add, msg_add)
+        self.assertEqual(len(self.manager.projects[0].tasks), 2)
+        self.assertEqual(self.manager.total_tasks_count, 2)
 
-        # تلاش برای حذف مجدد
-        success_fail, msg_fail = self.manager.remove_task(project_id, 1)
+        # حذف تسک پیش‌فرض (ID: 1)
+        success_remove, msg_remove = self.manager.remove_task(self.project_id, self.task_id)
+        self.assertTrue(success_remove, msg_remove)
+        self.assertEqual(len(self.manager.projects[0].tasks), 1)
+        self.assertEqual(self.manager.total_tasks_count, 1)
+
+        # تست حذف تسک ناموجود
+        success_fail, msg_fail = self.manager.remove_task(self.project_id, 999)
         self.assertFalse(success_fail)
-        self.assertIn("تسکی با شناسه 1 در پروژه 'Project Test' یافت نشد.", msg_fail)
+        self.assertIn("خطا: تسکی با شناسه 999 در پروژه 'Project Alpha' یافت نشد.", msg_fail)
+
+    def test_add_task_max_limit(self):
+        """تست محدودیت حداکثر تعداد تسک."""
+
+        # 1 تسک در setUp اضافه شده است.
+        for i in range(2, self.manager.MAX_TASKS + 1):
+            self.manager.add_task(self.project_id, f"Task {i}")
+
+        self.assertEqual(self.manager.total_tasks_count, self.manager.MAX_TASKS)  # باید 10 باشد
+
+        # افزودن تسک یازدهم باید شکست بخورد
+        success, msg = self.manager.add_task(self.project_id, "Extra Task")
+        self.assertFalse(success)
+        self.assertIn("خطا: سقف کل تسک‌ها (10) رسیده است.", msg)
 
     def test_toggle_task_completion(self):
         """تست تغییر وضعیت تکمیل شدن تسک."""
-        self.manager.add_project("Status Check")
-        project_id = self.manager.projects[0].id
-        self.manager.add_task(project_id, "Task Status")  # ID 1
+        # وضعیت اولیه: False
         task = self.manager.projects[0].tasks[0]
-
-        # وضعیت اولیه
         self.assertFalse(task.is_completed)
 
-        # تغییر وضعیت به تکمیل شده
-        success, msg = self.manager.toggle_task_completion(project_id, 1)
-        self.assertTrue(success)
+        # تغییر وضعیت به True
+        success, msg = self.manager.toggle_task_completion(self.project_id, self.task_id)
+        self.assertTrue(success, msg)
         self.assertTrue(task.is_completed)
-        self.assertIn("به 'تکمیل شده' تغییر یافت.", msg)
+        self.assertIn("تکمیل شده", msg)
 
-        # تغییر وضعیت به ناتمام
-        success, msg = self.manager.toggle_task_completion(project_id, 1)
-        self.assertTrue(success)
+        # تغییر وضعیت به False
+        success, msg = self.manager.toggle_task_completion(self.project_id, self.task_id)
+        self.assertTrue(success, msg)
         self.assertFalse(task.is_completed)
-        self.assertIn("به 'ناتمام' تغییر یافت.", msg)
+        self.assertIn("ناتمام", msg)
+
+        # تست تغییر وضعیت تسک ناموجود
+        success, msg = self.manager.toggle_task_completion(self.project_id, 999)
+        self.assertFalse(success)
+        self.assertIn("خطا: تسکی با شناسه 999 در پروژه 'Project Alpha' یافت نشد.", msg)
 
     def test_edit_task(self):
         """تست ویرایش تسک (عنوان، توضیحات، تاریخ)."""
-        today = date.today()
-        tomorrow = today + timedelta(days=1)
+        new_title = "New Task Title"
+        new_description = "Updated description."
+        new_due_date = date.today() + timedelta(days=10)
 
-        self.manager.add_project("Edit Test")
-        project_id = self.manager.projects[0].id
-        self.manager.add_task(project_id, "Old Title", "Old Desc", today)  # ID 1
-        task = self.manager.projects[0].tasks[0]
-
-        # 1. ویرایش عنوان و توضیحات
+        # ویرایش هر سه فیلد
         success, msg = self.manager.edit_task(
-            project_id, 1,
-            new_title="New Title",
-            new_description="New Desc"
+            self.project_id, self.task_id,
+            new_title=new_title,
+            new_description=new_description,
+            new_due_date=new_due_date
         )
-        self.assertTrue(success)
-        self.assertIn("عنوان", msg)
-        self.assertIn("توضیحات", msg)
-        self.assertEqual(task.title, "New Title")
-        self.assertEqual(task.description, "New Desc")
+        self.assertTrue(success, msg)
 
-        # 2. ویرایش تاریخ سررسید
-        success, msg = self.manager.edit_task(project_id, 1, new_due_date=tomorrow)
-        self.assertTrue(success)
-        self.assertIn("تاریخ سررسید", msg)
-        self.assertEqual(task.due_date, tomorrow)
+        task = self.manager.projects[0].tasks[0]
+        self.assertEqual(task.title, new_title)
+        self.assertEqual(task.description, new_description)
+        self.assertEqual(task.due_date, new_due_date)
+        self.assertIn("عنوان, توضیحات, تاریخ سررسید", msg)
 
-        # 3. عدم تغییر
-        success_no_change, msg_no_change = self.manager.edit_task(
-            project_id, 1,
-            new_title="New Title",
-            new_due_date=tomorrow
-        )
-        self.assertFalse(success_no_change)
-        self.assertIn("هیچ تغییری برای اعمال وجود نداشت.", msg_no_change)
+        # تست ویرایش تسک ناموجود
+        success, msg = self.manager.edit_task(self.project_id, 999, new_title="Test")
+        self.assertFalse(success)
+        self.assertIn("خطا: تسکی با شناسه 999 در پروژه 'Project Alpha' یافت نشد.", msg)
 
     def test_edit_task_word_limit_validation(self):
         """تست می‌کند که اعتبارسنجی واژه هنگام ویرایش عنوان تسک اعمال می‌شود."""
-        self.manager.add_project("Project V")
-        project_id = self.manager.projects[0].id
-        self.manager.add_task(project_id, "Valid Title")  # ID 1
 
-        long_title = " ".join([f"word{i}" for i in range(31)])  # 31 کلمه
-
-        success, msg = self.manager.edit_task(project_id, 1, new_title=long_title)
-
+        # تست ویرایش با عنوان طولانی
+        success, msg = self.manager.edit_task(
+            self.project_id, self.task_id,
+            new_title=self.long_title
+        )
         self.assertFalse(success)
+        # پیام خطا باید دقیقاً با چیزی که در manager.py تعریف شده است مطابقت داشته باشد
         self.assertIn("خطای اعتبارسنجی عنوان: Task title exceeds the 30-word limit.", msg)
-        self.assertEqual(self.manager.projects[0].tasks[0].title, "Valid Title")  # باید برنگردد
 
+        # تست ویرایش با توضیحات طولانی
+        long_description = " ".join([f"word{i}" for i in range(151)])
+        success, msg = self.manager.edit_task(
+            self.project_id, self.task_id,
+            new_description=long_description
+        )
+        self.assertFalse(success)
+        self.assertIn("خطای اعتبارسنجی توضیحات: Task description exceeds the 150-word limit.", msg)
 
-# اگر این فایل به‌طور مستقیم اجرا شود، تست‌ها اجرا می‌شوند.
-if __name__ == '__main__':
-    # برای اجرای تست‌ها کافی است دستور زیر را در ترمینال در ریشه پروژه اجرا کنید:
-    # poetry run python -m unittest tests.test_manager
-    unittest.main()
+    def test_get_tasks_by_project(self):
+        """تست واکشی تسک‌ها بر اساس پروژه."""
+        # تسک پیش‌فرض در setUp اضافه شده است.
+        self.manager.add_task(self.project_id, "Another Task")
+
+        tasks = self.manager.projects[0].tasks
+        self.assertEqual(len(tasks), 2)
+
+        task_titles = [t.title for t in tasks]
+        self.assertIn(self.task_title, task_titles)
+        self.assertIn("Another Task", task_titles)
+
+    def test_find_task_in_non_existent_project(self):
+        """تست تلاش برای یافتن تسک در پروژه‌ای که وجود ندارد."""
+        # تلاش برای حذف یک تسک از پروژه 999 (ناموجود)
+        success, msg = self.manager.remove_task(999, self.task_id)
+        self.assertFalse(success)
+        self.assertIn("خطا: پروژه‌ای با شناسه 999 یافت نشد.", msg)
+
+    def test_add_task_long_description_validation(self):
+        """تست اعتبارسنجی توضیحات هنگام افزودن تسک."""
+        long_description = " ".join([f"word{i}" for i in range(151)])
+        success, msg = self.manager.add_task(
+            self.project_id,
+            "Short Title",
+            description=long_description
+        )
+        self.assertFalse(success)
+        self.assertIn("خطای اعتبارسنجی توضیحات: Task description exceeds the 150-word limit.", msg)

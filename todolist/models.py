@@ -1,66 +1,37 @@
-import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, date
 from typing import List, Optional
 
+class IDCounter:
+    """کلاس کمکی برای مدیریت IDها با قابلیت ریست (Reset) در محیط تست."""
+    def __init__(self, start_id=0):
+        self.current_id = start_id
+
+    def next_id(self):
+        """بازگرداندن ID بعدی."""
+        self.current_id += 1
+        return self.current_id
+
+# ایجاد شمارنده‌های عمومی
+task_id_generator = IDCounter()
+project_id_generator = IDCounter()
 
 @dataclass
 class Task:
-
-    id: int = field(init=False)
-
-    current_id = 1
-
+    # تخصیص ID توسط متد next_id از generator
+    id: int = field(default_factory=task_id_generator.next_id, init=False)
     title: str
     description: Optional[str] = None
     due_date: Optional[date] = None
     is_completed: bool = False
-
     created_at: datetime = field(default_factory=datetime.now, init=False)
-
-    def __post_init__(self):
-
-        self.id = Task.current_id
-        Task.current_id += 1
-
-    def to_dict(self):
-
-        return {
-            "id": self.id,
-            "title": self.title,
-            "description": self.description,
-            "due_date": self.due_date.strftime("%Y-%m-%d") if self.due_date else None,
-            "is_completed": self.is_completed,
-            "created_at": self.created_at.isoformat()
-        }
-
 
 @dataclass
 class Project:
-
-    id: int = field(init=False)
-
-    current_id = 1
-
+    # تخصیص ID توسط متد next_id از generator
+    id: int = field(default_factory=project_id_generator.next_id, init=False)
     name: str
     description: Optional[str] = None
-
+    # استفاده از 'Task' در رشته برای حل مشکل ارجاع به کلاس تعریف نشده
     tasks: List['Task'] = field(default_factory=list)
-
     created_at: datetime = field(default_factory=datetime.now, init=False)
-
-    def __post_init__(self):
-
-        self.id = Project.current_id
-        Project.current_id += 1
-
-    def to_dict(self):
-
-        return {
-            "id": self.id,
-            "name": self.name,
-            "description": self.description,
-            "tasks": [task.to_dict() for task in self.tasks],
-            "created_at": self.created_at.isoformat()
-        }
-
